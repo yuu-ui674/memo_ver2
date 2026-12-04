@@ -1,0 +1,1090 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>録音＆文字起こし</title>
+<style>
+:root{
+  --bg:#121417;
+  --panel:#1b1f24;
+  --panel2:#232930;
+  --line:#2f363e;
+  --text:#e6e9ed;
+  --sub:#98a2ad;
+  --accent:#4c8dff;
+  --rec:#e5484d;
+  --ok:#3fb68b;
+  --warn:#e5a93d;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;background:var(--bg);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;
+  -webkit-text-size-adjust:100%}
+body{
+  padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right))
+          max(28px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));
+}
+.wrap{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+header{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
+h1{font-size:19px;margin:0;font-weight:700}
+h2{font-size:16px;margin:0;font-weight:700}
+.sub{color:var(--sub);font-size:13px}
+.center{text-align:center}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.card-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:10px;flex-wrap:wrap}
+
+details.card summary{cursor:pointer;font-weight:600;font-size:15px;min-height:28px;list-style:none}
+details.card summary::-webkit-details-marker{display:none}
+details.card summary::before{content:"▸ ";color:var(--sub)}
+details.card[open] summary::before{content:"▾ "}
+details.card label{display:block;margin-top:12px;font-size:13px;color:var(--sub)}
+details.card input[type=url]{
+  display:block;width:100%;margin-top:6px;min-height:48px;padding:0 12px;
+  background:var(--panel2);border:1px solid var(--line);border-radius:10px;
+  color:var(--text);font-size:16px;
+}
+details.card label.check{display:flex;align-items:center;gap:10px;color:var(--text);font-size:15px;min-height:44px}
+details.card label.check input{width:22px;height:22px}
+
+.status-line{display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;color:var(--sub)}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--sub)}
+.dot.rec{background:var(--rec);animation:blink 1.2s ease-in-out infinite}
+.dot.pause{background:var(--warn)}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
+.timer{font-size:56px;font-weight:700;text-align:center;letter-spacing:1px;
+  font-variant-numeric:tabular-nums;margin:6px 0 2px}
+
+.row{display:flex;gap:10px;margin-top:12px}
+.row>.btn{flex:1}
+.btn{
+  min-height:56px;border-radius:12px;border:1px solid var(--line);
+  background:var(--panel2);color:var(--text);font-size:17px;font-weight:600;
+  padding:0 14px;touch-action:manipulation;cursor:pointer;
+}
+.btn:active:not(:disabled){filter:brightness(1.25)}
+.btn:disabled{opacity:.35;cursor:default}
+.btn.start{background:var(--rec);border-color:var(--rec);color:#fff}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.danger{color:#ff8a8d;border-color:#5a2d30}
+.btn.danger.attn{background:#5a2d30;color:#fff}
+.btn.small{min-height:44px;font-size:15px;padding:0 14px}
+
+.msg{margin-top:12px;font-size:14px;line-height:1.6;min-height:22px;color:var(--sub);white-space:pre-wrap}
+.msg.info{color:var(--sub)}
+.msg.ok{color:var(--ok)}
+.msg.warn{color:var(--warn)}
+.msg.error{color:#ff8a8d}
+
+.seglist{display:flex;flex-direction:column;gap:8px}
+.empty{color:var(--sub);font-size:14px;padding:8px 0}
+.seg{display:flex;align-items:center;gap:8px;padding:10px 12px;background:var(--panel2);
+  border:1px solid var(--line);border-radius:10px}
+.seg-info{flex:1;min-width:0}
+.seg-title{font-size:15px;font-weight:600}
+.seg-sub{font-size:13px;margin-top:2px;word-break:break-word}
+.st-done{color:var(--ok)}
+.st-error{color:#ff8a8d}
+.st-run{color:var(--accent)}
+.st-pending{color:var(--sub)}
+
+.transcript{
+  white-space:pre-wrap;word-break:break-word;line-height:1.85;font-size:17px;
+  min-height:140px;max-height:50vh;overflow:auto;
+  background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:14px;
+  -webkit-user-select:text;user-select:text;
+}
+.transcript.placeholder{color:var(--sub);font-size:14px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>録音＆文字起こし</h1>
+    <span id="wlState" class="sub">画面スリープ防止: -</span>
+  </header>
+
+  <details class="card" id="settings">
+    <summary>設定</summary>
+    <label>Worker エンドポイントURL
+      <input id="workerUrl" type="url" inputmode="url" placeholder="https://xxxx.workers.dev"
+             autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+    </label>
+    <label class="check"><input type="checkbox" id="autoTx"> 録音停止後に自動で文字起こしを実行する</label>
+    <div class="sub" id="mimeInfo"></div>
+  </details>
+
+  <section class="card">
+    <div class="status-line"><span id="dot" class="dot"></span><span id="phaseLabel">待機中</span></div>
+    <div id="timer" class="timer">00:00:00</div>
+    <div id="segInfo" class="sub center">待機中</div>
+    <div class="row">
+      <button id="btnStart" class="btn start">録音開始</button>
+      <button id="btnPause" class="btn">一時停止</button>
+      <button id="btnStop" class="btn">停止</button>
+    </div>
+    <div id="msg" class="msg"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>録音セグメント</h2>
+      <span id="segCount" class="sub"></span>
+    </div>
+    <div id="segList" class="seglist"></div>
+    <div class="row">
+      <button id="btnTx" class="btn primary">文字起こし実行</button>
+      <button id="btnTxAbort" class="btn" hidden>中断</button>
+    </div>
+    <div class="row">
+      <button id="btnSaveAll" class="btn">全セグメント保存</button>
+      <button id="btnClear" class="btn danger">すべて消去</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>文字起こし結果</h2>
+      <span id="progress" class="sub"></span>
+    </div>
+    <div id="transcript" class="transcript placeholder">（まだ文字起こし結果はありません）</div>
+    <div class="row">
+      <button id="btnCopy" class="btn">全文コピー</button>
+      <button id="btnTxt" class="btn">.txt 保存</button>
+    </div>
+  </section>
+
+</div>
+
+<script>
+(() => {
+'use strict';
+
+/* ===================== 定数 ===================== */
+const SEGMENT_MS = 5 * 60 * 1000;      // 自動セグメント長（5分）
+const CHUNK_MS = 10 * 1000;            // MediaRecorder の timeslice（クラッシュ復旧用の逐次保存間隔）
+const AUDIO_BPS = 64000;               // 音声ビットレート（音声認識には十分）
+const REQUEST_TIMEOUT_MS = 120 * 1000; // 1リクエストのタイムアウト
+const RETRY_WAITS = [0, 2000, 5000];   // 再試行の待ち時間（最大3回試行）
+const MIME_CANDIDATES = [
+  'audio/mp4;codecs=mp4a.40.2',
+  'audio/mp4',
+  'audio/webm;codecs=opus',
+  'audio/webm',
+  'audio/ogg;codecs=opus'
+];
+const LS_URL = 'wr_worker_url';
+const LS_AUTO = 'wr_auto_transcribe';
+const DB_NAME = 'wr-recorder-db';
+const DB_VER = 1;
+
+/* ===================== 状態 ===================== */
+const S = {
+  phase: 'idle',      // 'idle' | 'recording' | 'paused'
+  stopping: false,
+  stream: null,
+  mime: '',
+  sessionId: 0,
+  segIndex: 0,
+  totalMs: 0,
+  segMs: 0,
+  lastTick: 0,
+  timer: null,
+  cur: null           // 現在の MediaRecorder コンテキスト
+};
+const T = { running: false, ctrl: null, currentId: null, progress: '' };
+const pendingSaves = new Set();
+let db = null;
+let segments = [];
+let memSeq = 0;
+let wakeLock = null;
+
+const $ = (id) => document.getElementById(id);
+
+/* ===================== ユーティリティ ===================== */
+const pad = (n) => String(n).padStart(2, '0');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function fmtHMS(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
+}
+function fmtMS(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${pad(Math.floor(s / 60))}:${pad(s % 60)}`;
+}
+function fmtSize(b) {
+  if (b < 1024 * 1024) return Math.max(1, Math.round(b / 1024)) + 'KB';
+  return (b / 1024 / 1024).toFixed(1) + 'MB';
+}
+function stamp(d = new Date()) {
+  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+}
+function baseMime(m) { return String(m || '').split(';')[0] || 'audio/mp4'; }
+function extFor(mime) {
+  const m = baseMime(mime);
+  if (/mp4|m4a|aac/.test(m)) return 'm4a';
+  if (/webm/.test(m)) return 'webm';
+  if (/ogg/.test(m)) return 'ogg';
+  return 'bin';
+}
+function lsGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
+function lsSet(k, v) { try { localStorage.setItem(k, v); } catch { /* ignore */ } }
+function blobToBuf(blob) {
+  if (blob.arrayBuffer) return blob.arrayBuffer();
+  return new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onload = () => res(fr.result);
+    fr.onerror = () => rej(fr.error);
+    fr.readAsArrayBuffer(blob);
+  });
+}
+function setMsg(text, kind = 'info') {
+  const el = $('msg');
+  el.textContent = text || '';
+  el.className = 'msg ' + (text ? kind : '');
+}
+function setProgress(text) {
+  T.progress = text || '';
+  $('progress').textContent = T.progress;
+}
+function getWorkerUrl() {
+  const v = $('workerUrl').value.trim();
+  return /^https?:\/\//i.test(v) ? v : '';
+}
+function pickMime() {
+  if (typeof MediaRecorder === 'undefined' || !MediaRecorder.isTypeSupported) return '';
+  for (const m of MIME_CANDIDATES) {
+    try { if (MediaRecorder.isTypeSupported(m)) return m; } catch { /* ignore */ }
+  }
+  return '';
+}
+
+/* ===================== IndexedDB ===================== */
+const reqP = (r) => new Promise((res, rej) => {
+  r.onsuccess = () => res(r.result);
+  r.onerror = () => rej(r.error);
+});
+const txDone = (t) => new Promise((res, rej) => {
+  t.oncomplete = () => res();
+  t.onerror = () => rej(t.error);
+  t.onabort = () => rej(t.error || new Error('transaction aborted'));
+});
+
+function openDB() {
+  return new Promise((resolve, reject) => {
+    if (!window.indexedDB) { reject(new Error('IndexedDB unsupported')); return; }
+    const req = indexedDB.open(DB_NAME, DB_VER);
+    req.onupgradeneeded = () => {
+      const d = req.result;
+      if (!d.objectStoreNames.contains('segments')) {
+        d.createObjectStore('segments', { keyPath: 'id', autoIncrement: true });
+      }
+      if (!d.objectStoreNames.contains('chunks')) {
+        const s = d.createObjectStore('chunks', { keyPath: 'id', autoIncrement: true });
+        s.createIndex('by_seg', 'segKey', { unique: false });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+    req.onblocked = () => reject(new Error('IndexedDB blocked'));
+  });
+}
+
+async function addChunk(rec) {
+  const t = db.transaction('chunks', 'readwrite');
+  t.objectStore('chunks').add(rec);
+  await txDone(t);
+}
+
+// セグメントを確定保存し、同じ transaction で途中チャンクを削除する
+function finalizeSegment(segKey, seg) {
+  return new Promise((resolve, reject) => {
+    const t = db.transaction(['segments', 'chunks'], 'readwrite');
+    const segStore = t.objectStore('segments');
+    const chunkStore = t.objectStore('chunks');
+    const addReq = segStore.add(seg);
+    const keysReq = chunkStore.index('by_seg').getAllKeys(IDBKeyRange.only(segKey));
+    keysReq.onsuccess = () => { keysReq.result.forEach((k) => chunkStore.delete(k)); };
+    t.oncomplete = () => resolve(addReq.result);
+    t.onerror = () => reject(t.error);
+    t.onabort = () => reject(t.error || new Error('transaction aborted'));
+  });
+}
+
+async function deleteChunks(segKey) {
+  const t = db.transaction('chunks', 'readwrite');
+  const st = t.objectStore('chunks');
+  const kr = st.index('by_seg').getAllKeys(IDBKeyRange.only(segKey));
+  kr.onsuccess = () => { kr.result.forEach((k) => st.delete(k)); };
+  await txDone(t);
+}
+
+async function persistSegment(seg) {
+  if (seg.memoryOnly || !db) return;
+  const t = db.transaction('segments', 'readwrite');
+  t.objectStore('segments').put(seg);
+  await txDone(t);
+}
+
+function sortSegments() {
+  segments.sort((a, b) =>
+    (a.sessionId - b.sessionId) || (a.segIndex - b.segIndex) || ((a.id || 0) - (b.id || 0)));
+}
+
+async function loadSegments() {
+  const mem = segments.filter((s) => s.memoryOnly);
+  let rows = [];
+  if (db) {
+    try {
+      rows = await reqP(db.transaction('segments').objectStore('segments').getAll());
+    } catch (e) { console.error(e); }
+  }
+  segments = rows.concat(mem);
+  sortSegments();
+}
+
+async function clearAll() {
+  if (db) {
+    const t = db.transaction(['segments', 'chunks'], 'readwrite');
+    t.objectStore('segments').clear();
+    t.objectStore('chunks').clear();
+    await txDone(t);
+  }
+  segments = [];
+}
+
+// 起動時：前回の録音が途中で終了して残った途中チャンクをセグメントとして復旧する
+async function recoverOrphanChunks() {
+  if (!db) return 0;
+  const all = await reqP(db.transaction('chunks').objectStore('chunks').getAll());
+  if (!all.length) return 0;
+  const groups = new Map();
+  for (const c of all) {
+    if (!groups.has(c.segKey)) groups.set(c.segKey, []);
+    groups.get(c.segKey).push(c);
+  }
+  let recovered = 0;
+  for (const [segKey, list] of groups) {
+    list.sort((a, b) => (a.seq - b.seq) || (a.id - b.id));
+    const mime = baseMime(list[0].mime);
+    const blob = new Blob(list.map((c) => c.buf), { type: mime });
+    if (blob.size < 1000) {
+      try { await deleteChunks(segKey); } catch (e) { console.warn(e); }
+      continue;
+    }
+    const buf = await blobToBuf(blob);
+    await finalizeSegment(segKey, {
+      sessionId: list[0].sessionId,
+      segIndex: list[0].segIndex,
+      mime,
+      buf,
+      durationMs: null,
+      createdAt: list[list.length - 1].createdAt || Date.now(),
+      status: 'pending',
+      text: '',
+      error: '',
+      recovered: true
+    });
+    recovered++;
+  }
+  return recovered;
+}
+
+/* ===================== Wake Lock ===================== */
+function renderWakeState() {
+  let t = '非対応';
+  if ('wakeLock' in navigator) t = wakeLock ? '有効' : (S.phase === 'idle' ? '-' : '無効');
+  $('wlState').textContent = '画面スリープ防止: ' + t;
+}
+async function requestWakeLock() {
+  try {
+    if ('wakeLock' in navigator) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; renderWakeState(); });
+    }
+  } catch (e) {
+    console.warn('wakeLock failed', e);
+    wakeLock = null;
+  }
+  renderWakeState();
+}
+function releaseWakeLock() {
+  if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+  renderWakeState();
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && S.phase !== 'idle' && !wakeLock) requestWakeLock();
+});
+
+/* ===================== 録音 ===================== */
+function releaseStream() {
+  if (S.stream) {
+    S.stream.getTracks().forEach((t) => { t.onended = null; t.onmute = null; t.onunmute = null; try { t.stop(); } catch { /* ignore */ } });
+    S.stream = null;
+  }
+}
+
+function startSegmentRecorder() {
+  S.segIndex++;
+  const ctx = {
+    r: null,
+    sessionId: S.sessionId,
+    segIndex: S.segIndex,
+    segKey: `${S.sessionId}-${S.segIndex}`,
+    mime: S.mime || 'audio/mp4',
+    chunks: [],
+    seq: 0,
+    writeChain: Promise.resolve(),
+    intentional: false,
+    durationMs: 0,
+    resolveStopped: null,
+    stopped: null
+  };
+  ctx.stopped = new Promise((res) => { ctx.resolveStopped = res; });
+  pendingSaves.add(ctx.stopped);
+  ctx.stopped.then(() => pendingSaves.delete(ctx.stopped));
+
+  const opts = S.mime ? { mimeType: S.mime } : {};
+  let r;
+  try {
+    r = new MediaRecorder(S.stream, Object.assign({}, opts, { audioBitsPerSecond: AUDIO_BPS }));
+  } catch (e) {
+    r = new MediaRecorder(S.stream, opts);
+  }
+  ctx.r = r;
+  if (r.mimeType) ctx.mime = r.mimeType;
+
+  r.ondataavailable = (ev) => {
+    if (!ev.data || !ev.data.size) return;
+    const data = ev.data;
+    ctx.chunks.push(data);
+    const seq = ctx.seq++;
+    // IndexedDB へ逐次保存（クラッシュ・リロード時の復旧用）
+    ctx.writeChain = ctx.writeChain.then(async () => {
+      try {
+        const buf = await blobToBuf(data);
+        await addChunk({
+          segKey: ctx.segKey,
+          sessionId: ctx.sessionId,
+          segIndex: ctx.segIndex,
+          mime: baseMime(ctx.mime),
+          seq,
+          buf,
+          createdAt: Date.now()
+        });
+      } catch (e) {
+        console.warn('chunk save failed', e);
+      }
+    });
+  };
+  r.onstop = () => { onSegmentStopped(ctx); };
+  r.onerror = (ev) => {
+    console.error('MediaRecorder error', ev);
+    setMsg('録音エラーが発生しました: ' + ((ev.error && ev.error.message) || ''), 'error');
+  };
+  r.start(CHUNK_MS);
+  S.cur = ctx;
+}
+
+async function onSegmentStopped(ctx) {
+  try {
+    await ctx.writeChain;
+    if (!ctx.intentional) ctx.durationMs = S.segMs;
+    const blob = new Blob(ctx.chunks, { type: baseMime(ctx.mime) });
+    if (blob.size > 0) {
+      const buf = await blobToBuf(blob);
+      const rec = {
+        sessionId: ctx.sessionId,
+        segIndex: ctx.segIndex,
+        mime: baseMime(ctx.mime),
+        buf,
+        durationMs: ctx.durationMs,
+        createdAt: Date.now(),
+        status: 'pending',
+        text: '',
+        error: '',
+        recovered: false
+      };
+      try {
+        rec.id = await finalizeSegment(ctx.segKey, rec);
+      } catch (e) {
+        console.error('finalize failed', e);
+        rec.id = -(++memSeq);
+        rec.memoryOnly = true;
+        segments.push(rec);
+        setMsg('IndexedDBへの保存に失敗したため、このセグメントはメモリ上にのみあります。ページを閉じる前に必ず「保存」してください。', 'error');
+      }
+      await loadSegments();
+    } else {
+      try { await deleteChunks(ctx.segKey); } catch { /* ignore */ }
+    }
+    renderAll();
+  } catch (e) {
+    console.error(e);
+  } finally {
+    ctx.chunks = [];
+    ctx.resolveStopped();
+  }
+  // 意図しない停止（画面ロック・他アプリ切替・マイク切断など）
+  if (!ctx.intentional && S.cur === ctx) handleInterrupted();
+}
+
+function handleInterrupted() {
+  if (S.phase === 'idle') return;
+  S.phase = 'idle';
+  clearInterval(S.timer);
+  S.timer = null;
+  releaseStream();
+  releaseWakeLock();
+  S.cur = null;
+  renderAll();
+  setMsg('録音が中断されました（画面ロック・他アプリへの切替・マイク切断など）。ここまでの音声は保存済みです。', 'error');
+}
+
+function rotateSegment() {
+  const old = S.cur;
+  if (!old) return;
+  old.intentional = true;
+  old.durationMs = S.segMs;
+  try { if (old.r.state !== 'inactive') old.r.stop(); } catch { /* ignore */ }
+  S.segMs = 0;
+  try {
+    startSegmentRecorder();   // 即座に次のセグメントを開始（重複録音なし）
+  } catch (e) {
+    console.error(e);
+    S.cur = null;
+    setMsg('セグメントの切替に失敗しました: ' + (e.message || e), 'error');
+    stopRecording();
+  }
+}
+
+function tick() {
+  const now = Date.now();
+  const d = now - S.lastTick;
+  S.lastTick = now;
+  if (S.phase === 'recording') {
+    S.totalMs += d;
+    S.segMs += d;
+    if (S.segMs >= SEGMENT_MS) rotateSegment();
+  }
+  renderTimer();
+}
+
+async function startRecording() {
+  if (S.phase !== 'idle' || S.stopping || T.running) return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+    setMsg('このブラウザは録音（MediaRecorder）に対応していません。HTTPSで開いているか確認してください。', 'error');
+    return;
+  }
+  try {
+    S.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (e) {
+    setMsg('マイクを使用できません: ' + (e.message || e.name), 'error');
+    return;
+  }
+  S.mime = pickMime();
+  S.sessionId = Date.now();
+  S.segIndex = 0;
+  S.totalMs = 0;
+  S.segMs = 0;
+  try {
+    startSegmentRecorder();
+  } catch (e) {
+    releaseStream();
+    setMsg('録音を開始できません: ' + (e.message || e), 'error');
+    return;
+  }
+  S.stream.getAudioTracks().forEach((t) => {
+    t.onended = () => {
+      if (S.phase !== 'idle') {
+        setMsg('マイク入力が途絶えました。録音を終了します。', 'warn');
+        stopRecording();
+      }
+    };
+    t.onmute = () => { if (S.phase !== 'idle') setMsg('マイク入力が一時的に停止しています（他のアプリが使用中の可能性）。', 'warn'); };
+    t.onunmute = () => { if (S.phase === 'recording') setMsg('録音中…', 'info'); };
+  });
+  S.phase = 'recording';
+  S.lastTick = Date.now();
+  S.timer = setInterval(tick, 200);
+  requestWakeLock();
+  setMsg('録音中…画面を開いたままにしてください（画面ロック・アプリ切替で録音が中断されます）。', 'info');
+  renderAll();
+}
+
+function togglePause() {
+  if (S.phase === 'recording') {
+    tick();
+    try {
+      S.cur.r.pause();
+    } catch (e) {
+      setMsg('一時停止できませんでした: ' + (e.message || e), 'error');
+      return;
+    }
+    S.phase = 'paused';
+    setMsg('一時停止中', 'info');
+  } else if (S.phase === 'paused') {
+    try {
+      S.cur.r.resume();
+    } catch (e) {
+      setMsg('再開できませんでした: ' + (e.message || e), 'error');
+      return;
+    }
+    S.phase = 'recording';
+    S.lastTick = Date.now();
+    setMsg('録音中…', 'info');
+  }
+  updateUI();
+}
+
+async function stopRecording() {
+  if (S.phase === 'idle') return;
+  tick();
+  const cur = S.cur;
+  S.stopping = true;
+  S.phase = 'idle';
+  clearInterval(S.timer);
+  S.timer = null;
+  updateUI();
+  setMsg('保存しています…', 'info');
+  if (cur) {
+    cur.intentional = true;
+    cur.durationMs = S.segMs;
+    try { if (cur.r.state !== 'inactive') cur.r.stop(); } catch { /* ignore */ }
+  }
+  await Promise.race([Promise.all(Array.from(pendingSaves)), sleep(10000)]);
+  releaseStream();
+  releaseWakeLock();
+  S.cur = null;
+  S.stopping = false;
+  renderAll();
+  setMsg(`録音を停止しました（${segments.length}セグメント保存済み）。`, 'ok');
+
+  if ($('autoTx').checked) {
+    if (getWorkerUrl()) {
+      runTranscription();
+    } else {
+      setMsg('Worker URLが未設定のため、文字起こしは実行していません。設定欄で入力してください。', 'warn');
+      $('settings').open = true;
+    }
+  }
+}
+
+/* ===================== 文字起こし ===================== */
+function abortError() {
+  const e = new Error('aborted');
+  e.name = 'AbortError';
+  return e;
+}
+
+async function requestTranscription(seg, url, userSignal) {
+  const ctrl = new AbortController();
+  const onAbort = () => ctrl.abort();
+  userSignal.addEventListener('abort', onAbort);
+  const timeout = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': seg.mime || 'application/octet-stream' },
+      body: new Blob([seg.buf], { type: seg.mime }),
+      signal: ctrl.signal
+    });
+    let data = null;
+    try { data = await res.json(); } catch { /* ignore */ }
+    if (!res.ok) throw new Error((data && data.error) || `HTTP ${res.status}`);
+    if (!data || typeof data.text !== 'string') throw new Error('不正なレスポンス形式です');
+    return data.text.trim();
+  } catch (e) {
+    if (userSignal.aborted) throw abortError();
+    if (e.name === 'AbortError') throw new Error('タイムアウトしました');
+    if (e instanceof TypeError) throw new Error('通信エラー（URL・CORS・ネットワークを確認してください）');
+    throw e;
+  } finally {
+    clearTimeout(timeout);
+    userSignal.removeEventListener('abort', onAbort);
+  }
+}
+
+async function transcribeWithRetry(seg, url, signal, onRetry) {
+  let last = null;
+  for (let i = 0; i < RETRY_WAITS.length; i++) {
+    if (RETRY_WAITS[i]) {
+      onRetry(i);
+      await sleep(RETRY_WAITS[i]);
+    }
+    if (signal.aborted) throw abortError();
+    try {
+      return await requestTranscription(seg, url, signal);
+    } catch (e) {
+      if (e.name === 'AbortError') throw e;
+      last = e;
+    }
+  }
+  throw last;
+}
+
+async function runTranscription() {
+  if (T.running) return;
+  if (S.phase !== 'idle' || S.stopping) {
+    setMsg('録音中は文字起こしを実行できません。', 'warn');
+    return;
+  }
+  const url = getWorkerUrl();
+  if (!url) {
+    setMsg('設定欄に Worker のエンドポイントURL（https://…）を入力してください。', 'warn');
+    $('settings').open = true;
+    return;
+  }
+  await loadSegments();
+  const total = segments.length;
+  if (!segments.some((s) => s.status !== 'done')) {
+    setMsg('未処理のセグメントはありません。', 'info');
+    renderAll();
+    return;
+  }
+
+  T.running = true;
+  T.ctrl = new AbortController();
+  setMsg('', 'info');
+  updateUI();
+
+  let finished = true;
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    if (seg.status === 'done') continue;
+    const pos = i + 1;
+    T.currentId = seg.id;
+    setProgress(`${pos}/${total} 処理中...`);
+    renderSegments();
+    try {
+      const text = await transcribeWithRetry(seg, url, T.ctrl.signal, (n) => {
+        setProgress(`${pos}/${total} 処理中...（再試行 ${n}）`);
+      });
+      seg.text = text;
+      seg.status = 'done';
+      seg.error = '';
+      try { await persistSegment(seg); } catch (e) { console.warn('persist failed', e); }
+      renderTranscript();
+      renderSegments();
+    } catch (e) {
+      finished = false;
+      if (e.name === 'AbortError') {
+        setProgress(`中断しました（${pos}/${total}）`);
+        setMsg('文字起こしを中断しました。「文字起こし実行（続きから）」で未処理分から再開できます。', 'warn');
+      } else {
+        seg.status = 'error';
+        seg.error = String((e && e.message) || e);
+        try { await persistSegment(seg); } catch { /* ignore */ }
+        setProgress(`${pos}/${total} でエラー`);
+        setMsg(`セグメント #${pos} の処理に失敗しました: ${seg.error}\n「文字起こし実行（続きから）」で未処理分から再開できます。`, 'error');
+      }
+      break;
+    }
+  }
+
+  T.running = false;
+  T.currentId = null;
+  T.ctrl = null;
+  if (finished) {
+    setProgress(`完了（${total}/${total}）`);
+    setMsg('文字起こしが完了しました。結果をコピー／保存してから、不要なら「すべて消去」で保存データを片付けられます。', 'ok');
+  }
+  renderAll();
+}
+
+/* ===================== 保存（音声・テキスト） ===================== */
+function downloadBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 60000);
+}
+
+async function saveBlob(blob, name) {
+  // iOS の Chrome は blob のダウンロードが不安定なため、共有シート（ファイルに保存）を優先
+  if (/CriOS/.test(navigator.userAgent) && navigator.canShare && typeof File !== 'undefined') {
+    try {
+      const f = new File([blob], name, { type: blob.type });
+      if (navigator.canShare({ files: [f] })) {
+        await navigator.share({ files: [f] });
+        return;
+      }
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+    }
+  }
+  downloadBlob(blob, name);
+}
+
+function segFileName(seg) {
+  return `rec_${stamp(new Date(seg.sessionId))}_seg${pad(seg.segIndex)}.${extFor(seg.mime)}`;
+}
+
+function saveSegment(seg) {
+  if (!seg.buf || !seg.buf.byteLength) return;
+  saveBlob(new Blob([seg.buf], { type: baseMime(seg.mime) }), segFileName(seg));
+}
+
+async function saveAllSegments() {
+  const list = segments.filter((s) => s.buf && s.buf.byteLength);
+  if (!list.length) return;
+  const files = list.map((s) => new File([s.buf], segFileName(s), { type: baseMime(s.mime) }));
+  if (navigator.canShare && navigator.canShare({ files })) {
+    try {
+      await navigator.share({ files });
+      return;
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+    }
+  }
+  for (const f of files) {
+    downloadBlob(f, f.name);
+    await sleep(700);
+  }
+}
+
+function getTranscript() {
+  return segments
+    .filter((s) => s.status === 'done' && s.text)
+    .map((s) => s.text)
+    .join('\n');
+}
+
+async function copyAll() {
+  const t = getTranscript();
+  if (!t) return;
+  try {
+    await navigator.clipboard.writeText(t);
+    setMsg('全文をコピーしました。', 'ok');
+    return;
+  } catch { /* フォールバックへ */ }
+  const ta = document.createElement('textarea');
+  ta.value = t;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.focus();
+  ta.select();
+  ta.setSelectionRange(0, ta.value.length);
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch { /* ignore */ }
+  ta.remove();
+  setMsg(ok ? '全文をコピーしました。' : 'コピーに失敗しました。結果欄を長押しして選択してください。', ok ? 'ok' : 'error');
+}
+
+function downloadTxt() {
+  const t = getTranscript();
+  if (!t) return;
+  saveBlob(new Blob([t], { type: 'text/plain;charset=utf-8' }), `transcript_${stamp()}.txt`);
+}
+
+/* ===================== 削除 ===================== */
+async function onDeleteSegment(seg, idx) {
+  if (S.phase !== 'idle' || T.running) return;
+  if (!confirm(`セグメント #${idx + 1} を削除します。よろしいですか？`)) return;
+  try {
+    if (!seg.memoryOnly && db) {
+      const t = db.transaction('segments', 'readwrite');
+      t.objectStore('segments').delete(seg.id);
+      await txDone(t);
+    }
+    segments = segments.filter((s) => s !== seg);
+    setMsg(`セグメント #${idx + 1} を削除しました。`, 'ok');
+  } catch (e) {
+    setMsg('削除に失敗しました: ' + (e.message || e), 'error');
+  }
+  renderAll();
+}
+
+async function onClearAll() {
+  if (S.phase !== 'idle' || T.running) return;
+  const pending = segments.filter((s) => s.status !== 'done').length;
+  let m = '保存されている音声セグメントと文字起こし結果をすべて削除します。\n必要なら先に音声の保存・テキストのコピーを済ませてください。';
+  if (pending) m += `\n\n※ 未処理のセグメントが${pending}個あります。削除すると文字起こしできなくなります。`;
+  if (!confirm(m)) return;
+  try {
+    await clearAll();
+    setProgress('');
+    setMsg('保存データをすべて消去しました。', 'ok');
+  } catch (e) {
+    setMsg('消去に失敗しました: ' + (e.message || e), 'error');
+  }
+  renderAll();
+}
+
+/* ===================== 描画 ===================== */
+function statusOf(seg) {
+  if (T.running && T.currentId === seg.id) return { cls: 'st-run', text: '処理中...' };
+  if (seg.status === 'done') return { cls: 'st-done', text: seg.text ? '文字起こし済み' : '文字起こし済み（無音）' };
+  if (seg.status === 'error') return { cls: 'st-error', text: 'エラー: ' + (seg.error || '不明') };
+  return { cls: 'st-pending', text: '未処理' };
+}
+
+function renderSegments() {
+  const list = $('segList');
+  list.textContent = '';
+  if (!segments.length) {
+    const d = document.createElement('div');
+    d.className = 'empty';
+    d.textContent = '保存されたセグメントはありません';
+    list.appendChild(d);
+  }
+  const locked = S.phase !== 'idle' || T.running;
+  segments.forEach((seg, i) => {
+    const row = document.createElement('div');
+    row.className = 'seg';
+
+    const info = document.createElement('div');
+    info.className = 'seg-info';
+    const title = document.createElement('div');
+    title.className = 'seg-title';
+    title.textContent = `#${i + 1}  ${seg.durationMs ? fmtMS(seg.durationMs) : '--:--'}${seg.recovered ? '（復旧）' : ''}${seg.memoryOnly ? '（メモリのみ）' : ''}`;
+    const sub = document.createElement('div');
+    const st = statusOf(seg);
+    sub.className = 'seg-sub ' + st.cls;
+    sub.textContent = `${fmtSize(seg.buf ? seg.buf.byteLength : 0)} ・ ${st.text}`;
+    info.appendChild(title);
+    info.appendChild(sub);
+
+    const bSave = document.createElement('button');
+    bSave.className = 'btn small';
+    bSave.textContent = '保存';
+    bSave.addEventListener('click', () => saveSegment(seg));
+
+    const bDel = document.createElement('button');
+    bDel.className = 'btn small danger';
+    bDel.textContent = '削除';
+    bDel.disabled = locked;
+    bDel.addEventListener('click', () => onDeleteSegment(seg, i));
+
+    row.appendChild(info);
+    row.appendChild(bSave);
+    row.appendChild(bDel);
+    list.appendChild(row);
+  });
+  const pending = segments.filter((s) => s.status !== 'done').length;
+  $('segCount').textContent = segments.length ? `${segments.length}個 ／ 未処理 ${pending}個` : '';
+}
+
+function renderTranscript() {
+  const t = getTranscript();
+  const el = $('transcript');
+  if (t) {
+    el.textContent = t;
+    el.classList.remove('placeholder');
+  } else {
+    el.textContent = '（まだ文字起こし結果はありません）';
+    el.classList.add('placeholder');
+  }
+}
+
+function renderTimer() {
+  $('timer').textContent = fmtHMS(S.totalMs);
+  if (S.phase === 'idle') {
+    $('segInfo').textContent = S.stopping ? '保存中…' : '待機中';
+  } else {
+    $('segInfo').textContent = `セグメント ${S.segIndex} ・ ${fmtMS(S.segMs)} / ${fmtMS(SEGMENT_MS)}`;
+  }
+}
+
+function updateUI() {
+  const idle = S.phase === 'idle';
+  const busy = T.running || S.stopping;
+  $('btnStart').disabled = !idle || busy;
+  $('btnPause').disabled = idle;
+  $('btnPause').textContent = S.phase === 'paused' ? '再開' : '一時停止';
+  $('btnStop').disabled = idle;
+
+  const pending = segments.filter((s) => s.status !== 'done').length;
+  const hasDone = segments.some((s) => s.status === 'done');
+  $('btnTx').disabled = !idle || busy || pending === 0;
+  $('btnTx').textContent = hasDone && pending > 0 ? '文字起こし実行（続きから）' : '文字起こし実行';
+  $('btnTxAbort').hidden = !T.running;
+  $('btnSaveAll').disabled = !segments.length;
+  $('btnClear').disabled = !idle || busy || !segments.length;
+  $('btnClear').classList.toggle('attn', idle && !busy && segments.length > 0 && pending === 0);
+  const hasText = !!getTranscript();
+  $('btnCopy').disabled = !hasText;
+  $('btnTxt').disabled = !hasText;
+
+  const dot = $('dot');
+  dot.className = 'dot' + (S.phase === 'recording' ? ' rec' : S.phase === 'paused' ? ' pause' : '');
+  $('phaseLabel').textContent =
+    S.phase === 'recording' ? '録音中' :
+    S.phase === 'paused' ? '一時停止中' :
+    S.stopping ? '保存中' : '待機中';
+  renderWakeState();
+}
+
+function renderAll() {
+  renderSegments();
+  renderTranscript();
+  renderTimer();
+  updateUI();
+}
+
+/* ===================== 誤操作防止 ===================== */
+window.addEventListener('beforeunload', (e) => {
+  if (S.phase !== 'idle' || S.stopping || T.running) {
+    e.preventDefault();
+    e.returnValue = '';
+    return '';
+  }
+});
+
+/* ===================== 初期化 ===================== */
+async function init() {
+  $('workerUrl').value = lsGet(LS_URL) || '';
+  $('autoTx').checked = lsGet(LS_AUTO) !== '0';
+  if (!getWorkerUrl()) $('settings').open = true;
+
+  const m = pickMime();
+  $('mimeInfo').textContent = '録音形式: ' + (m || 'ブラウザ既定') + ' ／ セグメント長: 5分';
+
+  $('workerUrl').addEventListener('input', () => lsSet(LS_URL, $('workerUrl').value.trim()));
+  $('autoTx').addEventListener('change', () => lsSet(LS_AUTO, $('autoTx').checked ? '1' : '0'));
+
+  $('btnStart').addEventListener('click', startRecording);
+  $('btnPause').addEventListener('click', togglePause);
+  $('btnStop').addEventListener('click', stopRecording);
+  $('btnTx').addEventListener('click', runTranscription);
+  $('btnTxAbort').addEventListener('click', () => { if (T.ctrl) T.ctrl.abort(); });
+  $('btnSaveAll').addEventListener('click', saveAllSegments);
+  $('btnClear').addEventListener('click', onClearAll);
+  $('btnCopy').addEventListener('click', copyAll);
+  $('btnTxt').addEventListener('click', downloadTxt);
+
+  try {
+    db = await openDB();
+  } catch (e) {
+    console.error(e);
+    db = null;
+    setMsg('IndexedDBを開けません（プライベートブラウズ等）。録音の自動保存・復旧が使えない状態です。', 'error');
+  }
+
+  let recovered = 0;
+  try { recovered = await recoverOrphanChunks(); } catch (e) { console.error('recover failed', e); }
+  await loadSegments();
+  renderAll();
+
+  if (segments.length) {
+    const pending = segments.filter((s) => s.status !== 'done').length;
+    let m2 = `保存済みのセグメントが${segments.length}個あります（未処理 ${pending}個）。`;
+    if (recovered) m2 += `\n前回の録音が途中で終了したため、${recovered}個のセグメントを復旧しました。`;
+    if (pending) m2 += '\n「文字起こし実行」で未処理分から再開できます。';
+    setMsg(m2, recovered ? 'warn' : 'info');
+  }
+}
+
+init();
+})();
+</script>
+</body>
+</html>
